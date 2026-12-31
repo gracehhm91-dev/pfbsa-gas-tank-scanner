@@ -39,6 +39,8 @@ button{width:100%;padding:14px;border:0;border-radius:10px;font-size:16px;font-w
 </main>
 <script>
 const API_URL='https://script.google.com/a/macros/moh.gov.my/s/AKfycbwqIZJVyzkGraJ8SLBkqZIhdq8t5w3YWp4Uu3PzS4hgXfl6tJLcsQqCgcfskrEAw3mH/exec';
+
+const WORKER_URL='https://pfbsa-gas-bridge.gracehhm91.workers.dev';
 const statusEl=document.getElementById('status'),resultEl=document.getElementById('result');
 const startBtn=document.getElementById('startBtn'),stopBtn=document.getElementById('stopBtn'),readerEl=document.getElementById('reader'),barcodeInput=document.getElementById('barcodeInput');
 let scanner=null,scannerRunning=false,lookupInProgress=false,lastScanned='',lastScanTime=0;
