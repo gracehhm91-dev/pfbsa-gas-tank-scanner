@@ -20,7 +20,23 @@ button{width:100%;padding:14px;border:0;border-radius:10px;font-size:16px;font-w
 </head>
 <body><main>
 <header><h1>PFBSA Gas Tank Scanner</h1><div>Scan a tank barcode to retrieve its registered information.</div></header>
-<section class="panel">
+<section class="panel" id="loginPanel">
+  <h2>Staff Login</h2>
+  <input id="staffId" placeholder="Staff ID"
+    style="width:100%;padding:12px;margin-bottom:10px">
+
+  <input id="staffPin" type="password"
+    inputmode="numeric" maxlength="4"
+    placeholder="4-digit PIN"
+    style="width:100%;padding:12px;margin-bottom:10px">
+
+  <button id="loginBtn" style="background:#1f4e78;color:white">
+    Login
+  </button>
+  <p id="loginMessage"></p>
+</section>
+ <div id="staffApp" style="display:none">
+ <section class="panel">
 <button id="startBtn">Start Scanning</button>
 <div id="reader" style="display:none;margin-top:14px"></div>
 <button id="stopBtn" style="display:none">Stop Camera</button>
@@ -36,11 +52,63 @@ button{width:100%;padding:14px;border:0;border-radius:10px;font-size:16px;font-w
 <div class="field"><span>Manufactured</span><strong id="manufactured"></strong></div>
 <div class="field"><span>Status</span><strong id="tankStatus"></strong></div>
 <p class="small">Read-only lookup. This page does not record tank movements.</p></section>
+</div>
 </main>
 <script>
 const API_URL='https://script.google.com/a/macros/moh.gov.my/s/AKfycbwqIZJVyzkGraJ8SLBkqZIhdq8t5w3YWp4Uu3PzS4hgXfl6tJLcsQqCgcfskrEAw3mH/exec';
 
 const WORKER_URL='https://pfbsa-gas-bridge.gracehhm91.workers.dev';
+ let staffSessionToken = '';
+
+async function staffAPI(action, data = {}) {
+  const response = await fetch(WORKER_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ action, ...data })
+  });
+
+  return await response.json();
+}
+
+document.getElementById('loginBtn').addEventListener('click', async () => {
+  const staffId = document.getElementById('staffId').value.trim();
+  const pin = document.getElementById('staffPin').value;
+  const message = document.getElementById('loginMessage');
+  const button = document.getElementById('loginBtn');
+
+  if (!staffId || !/^\d{4}$/.test(pin)) {
+    message.textContent = 'Enter Staff ID and 4-digit PIN.';
+    return;
+  }
+
+  button.disabled = true;
+  message.textContent = 'Checking login...';
+
+  try {
+    const result = await staffAPI('login', {
+      staffId: staffId,
+      pin: pin
+    });
+
+    if (!result.success) {
+      message.textContent = result.message;
+      return;
+    }
+
+    staffSessionToken = result.token;
+
+    document.getElementById('loginPanel').style.display = 'none';
+    document.getElementById('staffApp').style.display = 'block';
+    document.getElementById('staffPin').value = '';
+
+  } catch (error) {
+    message.textContent = 'Connection failed. Please try again.';
+  } finally {
+    button.disabled = false;
+  }
+});
 const statusEl=document.getElementById('status'),resultEl=document.getElementById('result');
 const startBtn=document.getElementById('startBtn'),stopBtn=document.getElementById('stopBtn'),readerEl=document.getElementById('reader'),barcodeInput=document.getElementById('barcodeInput');
 let scanner=null,scannerRunning=false,lookupInProgress=false,lastScanned='',lastScanTime=0;
