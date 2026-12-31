@@ -48,27 +48,40 @@ function unlockSound(){
   const AudioCtx=window.AudioContext||window.webkitAudioContext;
   if(!AudioCtx)return;
   if(!audioContext)audioContext=new AudioCtx();
-  if(audioContext.state==='suspended')audioContext.resume();
+  // iPhone Safari requires audio to be started during a direct user gesture.
+  const unlock=audioContext.resume();
+  const buffer=audioContext.createBuffer(1,1, audioContext.sampleRate);
+  const source=audioContext.createBufferSource();
+  source.buffer=buffer;
+  source.connect(audioContext.destination);
+  source.start(0);
+  if(unlock&&typeof unlock.catch==='function')unlock.catch(e=>console.warn('Audio resume failed:',e));
  }catch(e){console.warn('Sound is unavailable:',e)}
 }
 function playSuccessBeep(){
  // One short, high-pitched supermarket-style scanner beep.
  try{
   if(!audioContext)return;
-  if(audioContext.state==='suspended')audioContext.resume();
-  const now=audioContext.currentTime;
-  const oscillator=audioContext.createOscillator();
-  const gain=audioContext.createGain();
-  oscillator.type='square';
-  oscillator.frequency.setValueAtTime(2000,now);
-  gain.gain.setValueAtTime(0.0001,now);
-  gain.gain.exponentialRampToValueAtTime(0.12,now+0.006);
-  gain.gain.setValueAtTime(0.12,now+0.065);
-  gain.gain.exponentialRampToValueAtTime(0.0001,now+0.09);
-  oscillator.connect(gain);
-  gain.connect(audioContext.destination);
-  oscillator.start(now);
-  oscillator.stop(now+0.095);
+  const play=()=>{
+   const now=audioContext.currentTime;
+   const oscillator=audioContext.createOscillator();
+   const gain=audioContext.createGain();
+   oscillator.type='square';
+   oscillator.frequency.setValueAtTime(2000,now);
+   gain.gain.setValueAtTime(0.0001,now);
+   gain.gain.exponentialRampToValueAtTime(0.18,now+0.006);
+   gain.gain.setValueAtTime(0.18,now+0.065);
+   gain.gain.exponentialRampToValueAtTime(0.0001,now+0.10);
+   oscillator.connect(gain);
+   gain.connect(audioContext.destination);
+   oscillator.start(now);
+   oscillator.stop(now+0.105);
+  };
+  if(audioContext.state==='suspended'){
+   audioContext.resume().then(play).catch(e=>console.warn('Could not resume scanner sound:',e));
+  }else{
+   play();
+  }
  }catch(e){console.warn('Could not play success beep:',e)}
 }
 function setStatus(m,c='muted'){statusEl.className=c;statusEl.textContent=m}
@@ -91,8 +104,35 @@ async function lookupBarcode(raw){const barcode=String(raw||'').trim();if(!barco
  }catch(e){setStatus(e.message||'Lookup failed.','error')}finally{lookupInProgress=false}}
 async function startCamera(){unlockSound();if(scannerRunning)return;if(!window.Html5Qrcode){setStatus('Scanner library did not load. Check internet connection.','error');return}
  startBtn.disabled=true;readerEl.style.display='block';stopBtn.style.display='block';setStatus('Requesting camera access…');
- try{scanner=new Html5Qrcode('reader',{formatsToSupport:[Html5QrcodeSupportedFormats.CODE_128,Html5QrcodeSupportedFormats.CODE_39,Html5QrcodeSupportedFormats.EAN_13,Html5QrcodeSupportedFormats.EAN_8,Html5QrcodeSupportedFormats.UPC_A,Html5QrcodeSupportedFormats.UPC_E,Html5QrcodeSupportedFormats.ITF],verbose:false});
- await scanner.start({facingMode:'environment'},{fps:10,qrbox:{width:300,height:150}},text=>{const now=Date.now();if(text===lastScanned&&now-lastScanTime<4000)return;lastScanned=text;lastScanTime=now;lookupBarcode(text)},()=>{});
+ try{scanner=new Html5Qrcode('reader',{formatsToSupport:[
+ Html5QrcodeSupportedFormats.CODE_128,
+ Html5QrcodeSupportedFormats.CODE_39,
+ Html5QrcodeSupportedFormats.CODE_93,
+ Html5QrcodeSupportedFormats.CODABAR,
+ Html5QrcodeSupportedFormats.EAN_13,
+ Html5QrcodeSupportedFormats.EAN_8,
+ Html5QrcodeSupportedFormats.UPC_A,
+ Html5QrcodeSupportedFormats.UPC_E,
+ Html5QrcodeSupportedFormats.ITF
+],verbose:false});
+ await scanner.start(
+  {facingMode:'environment'},
+  {
+   fps:15,
+   qrbox:(viewfinderWidth,viewfinderHeight)=>({
+    width:Math.floor(Math.min(viewfinderWidth*0.92,460)),
+    height:Math.floor(Math.min(viewfinderHeight*0.48,220))
+   }),
+   videoConstraints:{
+    facingMode:{ideal:'environment'},
+    width:{ideal:1920},
+    height:{ideal:1080},
+    advanced:[{focusMode:'continuous'}]
+   }
+  },
+  text=>{const now=Date.now();if(text===lastScanned&&now-lastScanTime<4000)return;lastScanned=text;lastScanTime=now;lookupBarcode(text)},
+  ()=>{}
+ );
  scannerRunning=true;setStatus('Camera is on. Place the barcode inside the scanning area.')
  }catch(e){readerEl.style.display='none';stopBtn.style.display='none';startBtn.disabled=false;setStatus('Unable to start camera: '+(e.message||e)+'. Open over HTTPS and allow camera access.','error')}}
 async function stopCamera(){if(scanner&&scannerRunning){try{await scanner.stop();await scanner.clear()}catch(e){console.warn(e)}}
