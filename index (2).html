@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PFBSA Gas Tank Scanner</title>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+*{box-sizing:border-box}body{font-family:Arial,sans-serif;background:#f3f6fa;color:#1f2937;margin:0;padding:18px}
+main{max-width:520px;margin:auto}header{background:#1f4e78;color:white;padding:18px;border-radius:14px}
+h1{font-size:21px;margin:0 0 5px}.panel{background:white;margin-top:14px;padding:16px;border-radius:14px;box-shadow:0 2px 10px #10243a12}
+button{width:100%;padding:14px;border:0;border-radius:10px;font-size:16px;font-weight:bold}
+#startBtn{background:#1f4e78;color:white}#stopBtn{margin-top:9px;background:#e5e7eb}
+#status{font-size:14px;line-height:1.45}.muted{color:#64748b}.error{color:#b42318}.success{color:#067647}
+.result{display:none}.field{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid #e5e7eb;font-size:14px}
+.field span{color:#64748b}.field strong{text-align:right;overflow-wrap:anywhere}
+.manual{display:flex;gap:8px;margin-top:12px}.manual input{min-width:0;flex:1;padding:12px;border:1px solid #cbd5e1;border-radius:9px;font-size:16px}
+.manual button{width:auto;background:#475569;color:white}.small{font-size:12px;color:#64748b;line-height:1.4}
+</style>
+</head>
+<body><main>
+<header><h1>PFBSA Gas Tank Scanner</h1><div>Scan a tank barcode to retrieve its registered information.</div></header>
+<section class="panel">
+<button id="startBtn">Start Scanning</button>
+<div id="reader" style="display:none;margin-top:14px"></div>
+<button id="stopBtn" style="display:none">Stop Camera</button>
+<p id="status" class="muted">Press “Start Scanning” and allow camera access.</p>
+<div class="manual"><input id="barcodeInput" inputmode="numeric" placeholder="Or enter barcode manually"><button id="lookupBtn">Lookup</button></div>
+<p class="small">Manual barcode entry is available if camera scanning is unavailable.</p>
+</section>
+<section class="panel result" id="result"><h2>Tank Information</h2>
+<div class="field"><span>Barcode</span><strong id="barcode"></strong></div>
+<div class="field"><span>Tank Reference</span><strong id="tankReference"></strong></div>
+<div class="field"><span>Size</span><strong id="size"></strong></div>
+<div class="field"><span>Type</span><strong id="type"></strong></div>
+<div class="field"><span>Manufactured</span><strong id="manufactured"></strong></div>
+<div class="field"><span>Status</span><strong id="tankStatus"></strong></div>
+<p class="small">Read-only lookup. This page does not record tank movements.</p></section>
+</main>
+<script>
+const API_URL='https://script.google.com/a/macros/moh.gov.my/s/AKfycbwqIZJVyzkGraJ8SLBkqZIhdq8t5w3YWp4Uu3PzS4hgXfl6tJLcsQqCgcfskrEAw3mH/exec';
+const statusEl=document.getElementById('status'),resultEl=document.getElementById('result');
+const startBtn=document.getElementById('startBtn'),stopBtn=document.getElementById('stopBtn'),readerEl=document.getElementById('reader'),barcodeInput=document.getElementById('barcodeInput');
+let scanner=null,scannerRunning=false,lookupInProgress=false,lastScanned='',lastScanTime=0;
+function setStatus(m,c='muted'){statusEl.className=c;statusEl.textContent=m}
+function jsonpLookup(barcode){return new Promise((resolve,reject)=>{
+ const cb='tankLookup_'+Date.now()+'_'+Math.floor(Math.random()*100000),s=document.createElement('script');
+ const timeout=setTimeout(()=>{cleanup();reject(new Error('Lookup timed out. Check connection and retry.'))},15000);
+ function cleanup(){clearTimeout(timeout);delete window[cb];s.remove()}
+ window[cb]=d=>{cleanup();resolve(d)};
+ s.onerror=()=>{cleanup();reject(new Error('Could not connect to the tank database.'))};
+ s.src=API_URL+'?action=lookup&barcode='+encodeURIComponent(barcode)+'&callback='+encodeURIComponent(cb);
+ document.body.appendChild(s)
+})}
+async function lookupBarcode(raw){const barcode=String(raw||'').trim();if(!barcode||lookupInProgress)return;
+ lookupInProgress=true;barcodeInput.value=barcode;resultEl.style.display='none';setStatus('Looking up barcode '+barcode+'…');
+ try{const d=await jsonpLookup(barcode);if(d.error)throw new Error(d.message||'Lookup error');
+ if(d.found){for(const [id,val] of Object.entries({barcode:d.barcode||barcode,tankReference:d.tankReference||'—',size:d.size||'—',type:d.type||'—',manufactured:d.manufactured||'—',tankStatus:d.status||'—'}))document.getElementById(id).textContent=val;
+ resultEl.style.display='block';setStatus('Barcode found.','success')}
+ else if(d.retired)setStatus('This barcode is historical or retired. Tank reference: '+(d.tankReference||'not available')+'.','error');
+ else setStatus('Barcode not found in the active barcode register. Check registration.','error')
+ }catch(e){setStatus(e.message||'Lookup failed.','error')}finally{lookupInProgress=false}}
+async function startCamera(){if(scannerRunning)return;if(!window.Html5Qrcode){setStatus('Scanner library did not load. Check internet connection.','error');return}
+ startBtn.disabled=true;readerEl.style.display='block';stopBtn.style.display='block';setStatus('Requesting camera access…');
+ try{scanner=new Html5Qrcode('reader',{formatsToSupport:[Html5QrcodeSupportedFormats.CODE_128,Html5QrcodeSupportedFormats.CODE_39,Html5QrcodeSupportedFormats.EAN_13,Html5QrcodeSupportedFormats.EAN_8,Html5QrcodeSupportedFormats.UPC_A,Html5QrcodeSupportedFormats.UPC_E,Html5QrcodeSupportedFormats.ITF],verbose:false});
+ await scanner.start({facingMode:'environment'},{fps:10,qrbox:{width:300,height:150}},text=>{const now=Date.now();if(text===lastScanned&&now-lastScanTime<4000)return;lastScanned=text;lastScanTime=now;lookupBarcode(text)},()=>{});
+ scannerRunning=true;setStatus('Camera is on. Place the barcode inside the scanning area.')
+ }catch(e){readerEl.style.display='none';stopBtn.style.display='none';startBtn.disabled=false;setStatus('Unable to start camera: '+(e.message||e)+'. Open over HTTPS and allow camera access.','error')}}
+async function stopCamera(){if(scanner&&scannerRunning){try{await scanner.stop();await scanner.clear()}catch(e){console.warn(e)}}
+ scannerRunning=false;scanner=null;readerEl.style.display='none';stopBtn.style.display='none';startBtn.disabled=false;setStatus('Camera stopped. Press Start Scanning to scan again.')}
+startBtn.addEventListener('click',startCamera);stopBtn.addEventListener('click',stopCamera);
+document.getElementById('lookupBtn').addEventListener('click',()=>lookupBarcode(barcodeInput.value));
+barcodeInput.addEventListener('keydown',e=>{if(e.key==='Enter')lookupBarcode(barcodeInput.value)});
+</script></body></html>
