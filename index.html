@@ -42,6 +42,35 @@ const API_URL='https://script.google.com/a/macros/moh.gov.my/s/AKfycbwqIZJVyzkGr
 const statusEl=document.getElementById('status'),resultEl=document.getElementById('result');
 const startBtn=document.getElementById('startBtn'),stopBtn=document.getElementById('stopBtn'),readerEl=document.getElementById('reader'),barcodeInput=document.getElementById('barcodeInput');
 let scanner=null,scannerRunning=false,lookupInProgress=false,lastScanned='',lastScanTime=0;
+let audioContext=null;
+function unlockSound(){
+ try{
+  const AudioCtx=window.AudioContext||window.webkitAudioContext;
+  if(!AudioCtx)return;
+  if(!audioContext)audioContext=new AudioCtx();
+  if(audioContext.state==='suspended')audioContext.resume();
+ }catch(e){console.warn('Sound is unavailable:',e)}
+}
+function playSuccessBeep(){
+ // One short, high-pitched supermarket-style scanner beep.
+ try{
+  if(!audioContext)return;
+  if(audioContext.state==='suspended')audioContext.resume();
+  const now=audioContext.currentTime;
+  const oscillator=audioContext.createOscillator();
+  const gain=audioContext.createGain();
+  oscillator.type='square';
+  oscillator.frequency.setValueAtTime(2000,now);
+  gain.gain.setValueAtTime(0.0001,now);
+  gain.gain.exponentialRampToValueAtTime(0.12,now+0.006);
+  gain.gain.setValueAtTime(0.12,now+0.065);
+  gain.gain.exponentialRampToValueAtTime(0.0001,now+0.09);
+  oscillator.connect(gain);
+  gain.connect(audioContext.destination);
+  oscillator.start(now);
+  oscillator.stop(now+0.095);
+ }catch(e){console.warn('Could not play success beep:',e)}
+}
 function setStatus(m,c='muted'){statusEl.className=c;statusEl.textContent=m}
 function jsonpLookup(barcode){return new Promise((resolve,reject)=>{
  const cb='tankLookup_'+Date.now()+'_'+Math.floor(Math.random()*100000),s=document.createElement('script');
@@ -56,11 +85,11 @@ async function lookupBarcode(raw){const barcode=String(raw||'').trim();if(!barco
  lookupInProgress=true;barcodeInput.value=barcode;resultEl.style.display='none';setStatus('Looking up barcode '+barcode+'…');
  try{const d=await jsonpLookup(barcode);if(d.error)throw new Error(d.message||'Lookup error');
  if(d.found){for(const [id,val] of Object.entries({barcode:d.barcode||barcode,tankReference:d.tankReference||'—',size:d.size||'—',type:d.type||'—',manufactured:d.manufactured||'—',tankStatus:d.status||'—'}))document.getElementById(id).textContent=val;
- resultEl.style.display='block';setStatus('Barcode found.','success')}
+ resultEl.style.display='block';setStatus('Barcode found.','success');playSuccessBeep()}
  else if(d.retired)setStatus('This barcode is historical or retired. Tank reference: '+(d.tankReference||'not available')+'.','error');
  else setStatus('Barcode not found in the active barcode register. Check registration.','error')
  }catch(e){setStatus(e.message||'Lookup failed.','error')}finally{lookupInProgress=false}}
-async function startCamera(){if(scannerRunning)return;if(!window.Html5Qrcode){setStatus('Scanner library did not load. Check internet connection.','error');return}
+async function startCamera(){unlockSound();if(scannerRunning)return;if(!window.Html5Qrcode){setStatus('Scanner library did not load. Check internet connection.','error');return}
  startBtn.disabled=true;readerEl.style.display='block';stopBtn.style.display='block';setStatus('Requesting camera access…');
  try{scanner=new Html5Qrcode('reader',{formatsToSupport:[Html5QrcodeSupportedFormats.CODE_128,Html5QrcodeSupportedFormats.CODE_39,Html5QrcodeSupportedFormats.EAN_13,Html5QrcodeSupportedFormats.EAN_8,Html5QrcodeSupportedFormats.UPC_A,Html5QrcodeSupportedFormats.UPC_E,Html5QrcodeSupportedFormats.ITF],verbose:false});
  await scanner.start({facingMode:'environment'},{fps:10,qrbox:{width:300,height:150}},text=>{const now=Date.now();if(text===lastScanned&&now-lastScanTime<4000)return;lastScanned=text;lastScanTime=now;lookupBarcode(text)},()=>{});
@@ -69,6 +98,6 @@ async function startCamera(){if(scannerRunning)return;if(!window.Html5Qrcode){se
 async function stopCamera(){if(scanner&&scannerRunning){try{await scanner.stop();await scanner.clear()}catch(e){console.warn(e)}}
  scannerRunning=false;scanner=null;readerEl.style.display='none';stopBtn.style.display='none';startBtn.disabled=false;setStatus('Camera stopped. Press Start Scanning to scan again.')}
 startBtn.addEventListener('click',startCamera);stopBtn.addEventListener('click',stopCamera);
-document.getElementById('lookupBtn').addEventListener('click',()=>lookupBarcode(barcodeInput.value));
-barcodeInput.addEventListener('keydown',e=>{if(e.key==='Enter')lookupBarcode(barcodeInput.value)});
+document.getElementById('lookupBtn').addEventListener('click',()=>{unlockSound();lookupBarcode(barcodeInput.value)});
+barcodeInput.addEventListener('keydown',e=>{if(e.key==='Enter'){unlockSound();lookupBarcode(barcodeInput.value)}});
 </script></body></html>
