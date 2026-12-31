@@ -7,7 +7,7 @@ function findActiveTanksByLast4(digits) {
 
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const history = ss.getSheetByName('BARCODE HISTORY');
-  const master = ss.getSheetByName('TANK MASTER CLEAN');
+  const master = ss.getSheetByName('TANK MASTER');
 
   if (!history || !master) {
     throw new Error('Required sheet not found.');
