@@ -52,6 +52,85 @@ button{width:100%;padding:14px;border:0;border-radius:10px;font-size:16px;font-w
 <div class="field"><span>Manufactured</span><strong id="manufactured"></strong></div>
 <div class="field"><span>Status</span><strong id="tankStatus"></strong></div>
 <p class="small">Read-only lookup. This page does not record tank movements.</p></section>
+   
+<!-- MOVEMENT MODULE -->
+<section class="panel" id="movementPanel">
+  <h2>Tank Movement</h2>
+
+  <label>Movement Activity</label>
+  <select id="movementActivity" style="width:100%;padding:12px;margin-top:8px">
+    <option value="">Select activity</option>
+    <option value="receiveKK">Receive empty tank from KK</option>
+    <option value="sendLinde">Send empty tank to Linde for refill</option>
+    <option value="receiveLinde">Receive filled tank from Linde</option>
+    <option value="issueKK">Issue filled tank to KK</option>
+  </select>
+
+  <div id="kkLocationGroup" style="display:none;margin-top:12px">
+    <label>Select KK</label>
+    <select id="kkLocation" style="width:100%;padding:12px">
+      <option value="">Select KK location</option>
+      <option>KK Pusa</option>
+      <option>KK Batang Ai</option>
+      <option>KK Batu Lintang</option>
+      <option>KK Beladin</option>
+      <option>KK Debak</option>
+      <option>KK Engkilili</option>
+      <option>KK Lingga</option>
+      <option>KK Lubok Antu</option>
+      <option>KK Maludam</option>
+      <option>KK Merindun</option>
+      <option>KK MidLayar</option>
+      <option>KK Nanga Delok</option>
+      <option>KK Nanga Entalau</option>
+      <option>KK Nanga Kesit</option>
+      <option>KK Nanga Mujau</option>
+      <option>KK Nanga Patoh</option>
+      <option>KK Nanga Tiga</option>
+      <option>KK Pantu</option>
+      <option>KK Semarang</option>
+      <option>KK Skrang</option>
+      <option>KK Spaoh</option>
+      <option>KK Sri Aman</option>
+      <option>KK Stamang</option>
+      <option>KK Tanjung Bijat</option>
+      <option>KK Tuie</option>
+      <option>KKOM Betong</option>
+    </select>
+  </div>
+
+  <div id="movementDetails" style="display:none;margin-top:15px">
+    <p>From: <strong id="movementFrom">-</strong></p>
+    <p>To: <strong id="movementTo">-</strong></p>
+    <p>Condition after movement: <strong id="movementCondition">-</strong></p>
+
+    <label>Movement Date</label>
+    <input type="date" id="movementDate" style="width:100%;padding:12px">
+
+    <label>Remarks (optional)</label>
+    <textarea id="movementRemarks" style="width:100%;padding:12px"></textarea>
+
+    <h3>Tank Batch</h3>
+    <p id="batchCount">0 tanks added</p>
+    <div id="movementBatchList"></div>
+
+    <button type="button" id="clearBatchBtn" style="margin-top:10px;background:#e5e7eb">
+      Clear Batch
+    </button>
+
+    <button type="button" id="reviewBatchBtn" style="margin-top:10px;background:#1f4e78;color:white">
+      Review Batch
+    </button>
+
+    <div id="movementReview" style="display:none;margin-top:15px">
+      <h3>Review Movement</h3>
+      <div id="movementReviewDetails"></div>
+      <p class="small">Movement saving will be enabled after authentication is connected.</p>
+      <button type="button" disabled>Confirm Movement</button>
+    </div>
+  </div>
+</section>
+
 </div>
 </main>
 <script>
@@ -167,7 +246,20 @@ function jsonpLookup(barcode){return new Promise((resolve,reject)=>{
 async function lookupBarcode(raw){const barcode=String(raw||'').trim();if(!barcode||lookupInProgress)return;
  lookupInProgress=true;barcodeInput.value=barcode;resultEl.style.display='none';setStatus('Looking up barcode '+barcode+'…');
  try{const d=await jsonpLookup(barcode);if(d.error)throw new Error(d.message||'Lookup error');
- if(d.found){for(const [id,val] of Object.entries({barcode:d.barcode||barcode,tankReference:d.tankReference||'—',size:d.size||'—',type:d.type||'—',manufactured:d.manufactured||'—',tankStatus:d.status||'—'}))document.getElementById(id).textContent=val;
+if(d.found){
+  for(const [id,val] of Object.entries({
+    barcode:d.barcode||barcode,
+    tankReference:d.tankReference||'—',
+    size:d.size||'—',
+    type:d.type||'—',
+    manufactured:d.manufactured||'—',
+    tankStatus:d.status||'—'
+  })) document.getElementById(id).textContent=val;
+
+  addTankToMovementBatch({
+    tankReference:d.tankReference,
+    barcode:d.barcode||barcode
+  });
  resultEl.style.display='block';setStatus('Barcode found.','success');playSuccessBeep()}
  else if(d.retired)setStatus('This barcode is historical or retired. Tank reference: '+(d.tankReference||'not available')+'.','error');
  else setStatus('Barcode not found in the active barcode register. Check registration.','error')
@@ -210,4 +302,117 @@ async function stopCamera(){if(scanner&&scannerRunning){try{await scanner.stop()
 startBtn.addEventListener('click',startCamera);stopBtn.addEventListener('click',stopCamera);
 document.getElementById('lookupBtn').addEventListener('click',()=>{unlockSound();lookupBarcode(barcodeInput.value)});
 barcodeInput.addEventListener('keydown',e=>{if(e.key==='Enter'){unlockSound();lookupBarcode(barcodeInput.value)}});
+
+const movementBatch = [];
+
+const activityEl = document.getElementById('movementActivity');
+const kkEl = document.getElementById('kkLocation');
+
+function updateMovement() {
+  const activity = activityEl.value;
+  const needsKK = activity === 'receiveKK' || activity === 'issueKK';
+
+  document.getElementById('kkLocationGroup').style.display =
+    needsKK ? 'block' : 'none';
+
+  if (!activity || (needsKK && !kkEl.value)) {
+    document.getElementById('movementDetails').style.display = 'none';
+    return;
+  }
+
+  let from, to, condition;
+
+  if (activity === 'receiveKK') {
+    from = kkEl.value;
+    to = 'PFBSA';
+    condition = 'Empty';
+  } else if (activity === 'sendLinde') {
+    from = 'PFBSA';
+    to = 'LINDE';
+    condition = 'Empty';
+  } else if (activity === 'receiveLinde') {
+    from = 'LINDE';
+    to = 'PFBSA';
+    condition = 'Filled';
+  } else if (activity === 'issueKK') {
+    from = 'PFBSA';
+    to = kkEl.value;
+    condition = 'Filled';
+  }
+
+  document.getElementById('movementFrom').textContent = from;
+  document.getElementById('movementTo').textContent = to;
+  document.getElementById('movementCondition').textContent = condition;
+  document.getElementById('movementDetails').style.display = 'block';
+}
+
+activityEl.addEventListener('change', updateMovement);
+kkEl.addEventListener('change', updateMovement);
+
+document.getElementById('movementDate').value =
+  new Date().toLocaleDateString('en-CA');
+
+function addTankToMovementBatch(tank) {
+  if (!tank.tankReference || !tank.barcode) return;
+
+  if (movementBatch.some(t => t.tankReference === tank.tankReference)) {
+    setStatus('Tank already added to this batch.', 'error');
+    return;
+  }
+
+  movementBatch.push(tank);
+  renderMovementBatch();
+  setStatus('Tank added to movement batch.', 'success');
+}
+
+function renderMovementBatch() {
+  document.getElementById('batchCount').textContent =
+    movementBatch.length + ' tanks added';
+
+  document.getElementById('movementBatchList').innerHTML =
+    movementBatch.map((tank, index) => `
+      <div class="field">
+        <strong>${tank.tankReference}</strong>
+        <span>${tank.barcode}</span>
+        <button type="button" style="width:auto;padding:6px"
+          onclick="removeMovementTank(${index})">Remove</button>
+      </div>
+    `).join('');
+}
+
+function removeMovementTank(index) {
+  movementBatch.splice(index, 1);
+  renderMovementBatch();
+}
+
+document.getElementById('clearBatchBtn').addEventListener('click', () => {
+  movementBatch.length = 0;
+  renderMovementBatch();
+  document.getElementById('movementReview').style.display = 'none';
+});
+
+document.getElementById('reviewBatchBtn').addEventListener('click', () => {
+  if (!activityEl.value) {
+    alert('Select a movement activity.');
+    return;
+  }
+
+  if (movementBatch.length === 0) {
+    alert('Scan at least one tank.');
+    return;
+  }
+
+  document.getElementById('movementReviewDetails').innerHTML = `
+    <p>Activity: ${activityEl.options[activityEl.selectedIndex].text}</p>
+    <p>From: ${document.getElementById('movementFrom').textContent}</p>
+    <p>To: ${document.getElementById('movementTo').textContent}</p>
+    <p>Condition: ${document.getElementById('movementCondition').textContent}</p>
+    <p>Date: ${document.getElementById('movementDate').value}</p>
+    <p>Total tanks: ${movementBatch.length}</p>
+    <p>Remarks: ${document.getElementById('movementRemarks').value}</p>
+  `;
+
+  document.getElementById('movementReview').style.display = 'block';
+});
+
 </script></body></html>
